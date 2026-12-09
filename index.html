@@ -88,7 +88,7 @@ h2{font-size:15px;margin:0 0 8px}
 <div class="card"><div class="kpis" id="kpis"></div></div>
 <div class="card"><h2>รายจ่ายตามหมวด</h2><div id="cats"></div></div>
 <div class="card"><h2>รายรับ vs รายจ่าย ทั้งปี</h2><div id="yr"></div><div id="pie"></div></div>
-<div class="card"><h2>รายการของเดือนนี้</h2><div id="list"></div></div>
+<div class="card"><h2>รายการของวันนี้</h2><div id="list"></div></div>
 
 <div class="foot">
   <button class="pri" id="expXlsx">ส่งออก Excel แยกแผ่น<br><small style="font-weight:400;font-size:11px">เงินออม / รายรับนอก</small></button>
@@ -164,7 +164,7 @@ function doUnlock(){
 document.getElementById('unlockBtn').onclick=doUnlock;
 async function faceUnlock(){
   const msg=document.getElementById('faceMsg');
-  if(!window.PublicKeyCredential){ msg.textContent='เครื่องนี้ไม่รองรับสแกนหน้า ใช้รหัส 123456 แทน'; return; }
+  if(!window.PublicKeyCredential){ msg.textContent='เครื่องนี้ไม่รองรับสแกนหน้า ใช้รหัสเปิดแอปแทน'; return; }
   try{
     const saved=localStorage.getItem('face_cred_id');
     if(!saved){
@@ -185,7 +185,7 @@ async function faceUnlock(){
     document.getElementById('lockPin').value='';
     loadFromSheets(false);
   }catch(e){
-    msg.textContent='สแกนหน้าไม่สำเร็จ ลองใหม่หรือใช้รหัส 123456';
+    msg.textContent='สแกนหน้าไม่สำเร็จ ลองใหม่หรือใช้รหัสเปิดแอป';
   }
 }
 document.getElementById('faceBtn').onclick=faceUnlock;
@@ -288,7 +288,7 @@ function render(){
   }
   // list
   const L=$('list');L.textContent='';
-  const dOf2=(v)=>{const d=new Date(v); if(!isNaN(d)) return d; const pp=String(v||'').split('-'); return new Date(Number(pp[0]),Number(pp[1])-1,Number(String(pp[2]||'').slice(0,2)));}; const fmtDay=(v)=>{const d=dOf2(v); return d.getDate()+' '+MN[d.getMonth()]+' '+(d.getFullYear()+543);}; const sorted=cur.slice().sort((a,b)=>dOf2(b.date)-dOf2(a.date)||b.ts-a.ts); if(!sorted.length)L.innerHTML='<div class="empty">ยังไม่มีรายการ เริ่มบันทึกด้านบนได้เลย</div>'; let lastDay=''; sorted.forEach(x=>{const dayKey=dOf2(x.date).toDateString(); if(dayKey!==lastDay){ lastDay=dayKey; const h=document.createElement('div'); h.style.cssText='font-weight:700;color:#1f4e78;margin:14px 0 6px;font-size:14px'; h.textContent='📅 '+fmtDay(x.date); L.appendChild(h); } const r=document.createElement('div');r.className='item';
+  const dOf2=(v)=>{const d=new Date(v); if(!isNaN(d)) return d; const pp=String(v||'').split('-'); return new Date(Number(pp[0]),Number(pp[1])-1,Number(String(pp[2]||'').slice(0,2)));}; const fmtDay=(v)=>{const d=dOf2(v); return d.getDate()+' '+MN[d.getMonth()]+' '+(d.getFullYear()+543);}; const todayStr=new Date().toDateString(); const todayList=E.filter(x=>dOf2(x.date).toDateString()===todayStr); const sorted=todayList.slice().sort((a,b)=>b.ts-a.ts); if(!sorted.length)L.innerHTML='<div class="empty">ยังไม่มีรายการวันนี้ เริ่มบันทึกด้านบนได้เลย</div>'; let lastDay=''; sorted.forEach(x=>{const dayKey=dOf2(x.date).toDateString(); if(dayKey!==lastDay){ lastDay=dayKey; const h=document.createElement('div'); h.style.cssText='font-weight:700;color:#1f4e78;margin:14px 0 6px;font-size:14px'; h.textContent='📅 '+fmtDay(x.date); L.appendChild(h); } const r=document.createElement('div');r.className='item';
     const mm=document.createElement('div');mm.className='m';const t1=document.createElement('div');t1.textContent=x.det||x.cat;const t2=document.createElement('div');t2.textContent=fmtDay(x.date)+' • '+x.cat+' • '+x.pay;mm.append(t1,t2);
     const a=document.createElement('div');a.className='a '+x.type;a.textContent=(x.type==='i'||x.type==='o'?'+':'−')+fmt(x.amt).replace(/\.00$/,'');
     const bdg=document.createElement('span');bdg.className='badge';bdg.style.background=COLOR[x.type]+'22';bdg.style.color=COLOR[x.type];bdg.textContent=LABEL[x.type];
