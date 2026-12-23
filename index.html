@@ -91,7 +91,7 @@ h2{font-size:15px;margin:0 0 8px}
 <div class="card"><h2>รายการของวันนี้</h2><div id="list"></div></div>
 
 <div class="foot">
-  <button class="pri" id="expXlsx">ส่งออก Excel แยกแผ่น<br><small style="font-weight:400;font-size:11px">เงินออม / รายรับนอก</small></button>
+  <button class="pri" id="expXlsx">ส่งออก Excel แยกหมวดหมู่<br><small style="font-weight:400;font-size:11px">สรุปสิ้นเดือน / สิ้นปี</small></button>
   <button id="lockBtn" style="background:#eef2f7;color:#1f4e78">🔒 ล็อก<br><small style="font-weight:400;font-size:11px">ล็อกอีกครั้ง</small></button><button class="danger" id="clearMonth">🗑 ล้างข้อมูล<br><small style="font-weight:400;font-size:11px">ทั้งหมดในเดือนนี้</small></button>
 </div>
 </div>
@@ -297,11 +297,107 @@ function render(){
 }
 $('expXlsx').onclick=()=>{
   if(!E.length){say('ไม่มีข้อมูลให้ส่งออก',1);return}
-  const dOf=(x)=>{const d=new Date(x.date); if(!isNaN(d)) return d; const pp=String(x.date||'').split('-'); return new Date(Number(pp[0]),Number(pp[1])-1,Number(String(pp[2]||'').slice(0,2)));}; const toRow=(x)=>{const d=dOf(x);const yy=d.getFullYear()+543;return {'วัน':d.getDate(),'เดือน':d.getMonth()+1,'ปี':yy,'รายละเอียดงาน':x.det||x.cat,'หมวดหมู่':x.cat,'ประเภท':LABEL[x.type],'วิธีชำระเงิน':x.pay,'จำนวนเงิน':Number(x.amt)}};
-  const sorted=E.slice().sort((a,b)=>dOf(a)-dOf(b));   const wb=XLSX.utils.book_new();   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(sorted.map(toRow)), "บันทึกรวม");   const toSplit=(x)=>{const d=dOf(x);const yy=d.getFullYear()+543;return {'วัน':d.getDate(),'เดือน':d.getMonth()+1,'ปี':yy,'รายละเอียดงาน':x.det||x.cat,'จำนวนเงิน':Number(x.amt)}};   const mkSheet=(rows)=>{ if(!rows.length) return XLSX.utils.aoa_to_sheet([['วัน','เดือน','ปี','รายละเอียดงาน','จำนวนเงิน']]); return XLSX.utils.json_to_sheet(rows); };   XLSX.utils.book_append_sheet(wb, mkSheet(sorted.filter(x=>x.type==='o').map(toSplit)), "รายรับนอก");   XLSX.utils.book_append_sheet(wb, mkSheet(sorted.filter(x=>x.type==='s').map(toSplit)), "เงินออม");
+  const dOf=(x)=>{const v=String(x.date||''); const mm=v.match(/^(\d{4})-(\d{2})-(\d{2})$/); if(mm) return new Date(Number(mm[1]),Number(mm[2])-1,Number(mm[3])); const d=new Date(v); if(!isNaN(d)) return d; const pp=v.split('-'); return new Date(Number(pp[0]),Number(pp[1])-1,Number(String(pp[2]||'').slice(0,2)));};
+  const sorted=E.slice().sort((a,b)=>dOf(a)-dOf(b)||(a.ts||0)-(b.ts||0));
+  const wb=XLSX.utils.book_new();
+  const usedNames=new Set();
+  const sheetName=(s)=>{let n=String(s||'หมวดหมู่').replace(/[\\\/\?\*\[\]:]/g,'-').replace(/\s+/g,' ').trim(); if(n.length>31)n=n.slice(0,31).trim(); return n||'หมวดหมู่';};
+  const addSheet=(name,ws)=>{let n=sheetName(name); const base=n; let k=2; while(usedNames.has(n)){const suf='-'+k++; n=base.slice(0,31-suf.length)+suf;} usedNames.add(n); XLSX.utils.book_append_sheet(wb,ws,n); return n;};
+  const formatCells=(ws,r1,r2,cols)=>{if(!ws['!ref'])return; cols.forEach(c=>{for(let r=r1;r<=r2;r++){const cell=ws[XLSX.utils.encode_cell({r:r,c:c})]; if(cell&&typeof cell.v==='number')cell.z='#,##0.00';}});};
+  const styleSheet=(ws,widths,amtCols)=>{ws['!cols']=widths.map(w=>({wch:w})); if(ws['!ref']){const range=XLSX.utils.decode_range(ws['!ref']); formatCells(ws,range.s.r,range.e.r,amtCols);} return ws;};
+  const sumType=(arr,tp)=>arr.filter(x=>x.type===tp).reduce((s,x)=>s+Number(x.amt||0),0);
+  const typeOrder=['i','e','s','o'];
+
+  // ----- สรุปยอดรวม: ทุกสิ้นเดือน + ทุกปี + แยกหมวดหมู่ -----
+  const firstD=dOf(sorted[0]), lastD=dOf(sorted[sorted.length-1]);
+  const byMonth=new Map(), byYear=new Map();
+  sorted.forEach(x=>{const d=dOf(x); const mk=d.getFullYear()+'-'+d.getMonth(); if(!byMonth.has(mk))byMonth.set(mk,[]); byMonth.get(mk).push(x); const yk=d.getFullYear(); if(!byYear.has(yk))byYear.set(yk,[]); byYear.get(yk).push(x);});
+  const monthRows=[]; let cy=firstD.getFullYear(), cm=firstD.getMonth();
+  while(cy<lastD.getFullYear()||(cy===lastD.getFullYear()&&cm<=lastD.getMonth())){
+    const arr=byMonth.get(cy+'-'+cm)||[];
+    const i=sumType(arr,'i'),e=sumType(arr,'e'),s=sumType(arr,'s'),o=sumType(arr,'o');
+    monthRows.push([MN[cm],cy+543,i,e,s,o,i+o,i+o-e-s,arr.length]);
+    cm++; if(cm>11){cm=0;cy++;}
+  }
+  const yearRows=[];
+  for(let y=firstD.getFullYear();y<=lastD.getFullYear();y++){
+    const arr=byYear.get(y)||[];
+    const i=sumType(arr,'i'),e=sumType(arr,'e'),s=sumType(arr,'s'),o=sumType(arr,'o');
+    yearRows.push([y+543,'',i,e,s,o,i+o,i+o-e-s,arr.length]);
+  }
+  const gi=sumType(sorted,'i'),ge=sumType(sorted,'e'),gs=sumType(sorted,'s'),go=sumType(sorted,'o');
+  const grandRow=['สรุปยอดรวมทั้งหมด','',gi,ge,gs,go,gi+go,gi+go-ge-gs,sorted.length];
+  const catOf=(x)=>x.cat||'ไม่ระบุหมวดหมู่';
+  const catsFor=(tp)=>{const extras=[...new Set(sorted.filter(x=>x.type===tp).map(catOf))].filter(c=>!CATS[tp].includes(c)); return CATS[tp].concat(extras);};
+  const catRows=[];
+  typeOrder.forEach(tp=>{catsFor(tp).forEach(cat=>{const arr=sorted.filter(x=>x.type===tp&&catOf(x)===cat); if(arr.length)catRows.push([LABEL[tp],cat,arr.reduce((s,x)=>s+Number(x.amt||0),0),arr.length]);});});
+
+  const sumAoa=[];
+  sumAoa.push(['สรุปยอดรวมทั้งหมดทุกสิ้นเดือนและทุกปี']);
+  sumAoa.push([]);
+  sumAoa.push(['สรุปทุกสิ้นเดือน']);
+  sumAoa.push(['เดือน','ปี (พ.ศ.)','รายรับ','รายจ่าย','เงินออม','รายรับนอก','รวมรายรับทั้งหมด','คงเหลือ','จำนวนรายการ']);
+  const mStart=sumAoa.length; monthRows.forEach(r=>sumAoa.push(r)); const mEnd=sumAoa.length-1;
+  sumAoa.push(grandRow); const mGrand=sumAoa.length-1;
+  sumAoa.push([]);
+  sumAoa.push(['สรุปทุกปี']);
+  sumAoa.push(['ปี (พ.ศ.)','','รายรับ','รายจ่าย','เงินออม','รายรับนอก','รวมรายรับทั้งหมด','คงเหลือ','จำนวนรายการ']);
+  const yStart=sumAoa.length; yearRows.forEach(r=>sumAoa.push(r)); const yEnd=sumAoa.length-1;
+  sumAoa.push(grandRow); const yGrand=sumAoa.length-1;
+  sumAoa.push([]);
+  sumAoa.push(['สรุปแยกหมวดหมู่ทั้งหมด']);
+  sumAoa.push(['ประเภท','หมวดหมู่','ยอดรวมทั้งหมด','จำนวนรายการ']);
+  const cStart=sumAoa.length; catRows.forEach(r=>sumAoa.push(r)); const cEnd=sumAoa.length-1;
+  sumAoa.push([]);
+  sumAoa.push(['หมายเหตุ','รวมรายรับทั้งหมด = รายรับ + รายรับนอก']);
+  sumAoa.push(['หมายเหตุ','คงเหลือ = รายรับ + รายรับนอก - รายจ่าย - เงินออม']);
+  const sumWs=XLSX.utils.aoa_to_sheet(sumAoa);
+  sumWs['!cols']=[20,32,16,16,16,16,20,16,14].map(w=>({wch:w}));
+  formatCells(sumWs,mStart,mGrand,[2,3,4,5,6,7]);
+  formatCells(sumWs,yStart,yGrand,[2,3,4,5,6,7]);
+  if(cEnd>=cStart)formatCells(sumWs,cStart,cEnd,[2]);
+  addSheet('สรุปยอดรวม',sumWs);
+
+  // ----- บันทึกรวม (เหมือนเดิม) -----
+  const toRow=(x)=>{const d=dOf(x);return {'วัน':d.getDate(),'เดือน':d.getMonth()+1,'ปี':d.getFullYear()+543,'รายละเอียดงาน':x.det||x.cat,'หมวดหมู่':x.cat,'ประเภท':LABEL[x.type],'วิธีชำระเงิน':x.pay,'จำนวนเงิน':Number(x.amt||0)}};
+  const allWs=XLSX.utils.json_to_sheet(sorted.map(toRow));
+  styleSheet(allWs,[8,8,10,46,26,14,18,18],[7]);
+  if(allWs['!ref'])allWs['!autofilter']={ref:allWs['!ref']};
+  addSheet('บันทึกรวม',allWs);
+
+  // ----- แผ่นแยกประเภท / แยกหมวดหมู่ พร้อมสรุปสิ้นเดือน สิ้นปี และยอดรวมทั้งหมด -----
+  const buildSheet=(rows)=>{
+    const aoa=[['วัน','เดือน','ปี','รายละเอียดงาน','จำนวนเงิน']];
+    if(!rows.length){
+      aoa.push(['','','','ไม่มีข้อมูล','']);
+      aoa.push(['','','','สรุปยอดรวมทั้งหมด',0]);
+    }else{
+      let monthTotal=0,yearTotal=0,grand=0;
+      rows.forEach((x,idx)=>{
+        const d=dOf(x), amt=Number(x.amt||0);
+        aoa.push([d.getDate(),d.getMonth()+1,d.getFullYear()+543,x.det||x.cat,amt]);
+        monthTotal+=amt; yearTotal+=amt; grand+=amt;
+        const nd=rows[idx+1]?dOf(rows[idx+1]):null;
+        const endMonth=!nd||nd.getMonth()!==d.getMonth()||nd.getFullYear()!==d.getFullYear();
+        const endYear=!nd||nd.getFullYear()!==d.getFullYear();
+        if(endMonth){aoa.push(['',d.getMonth()+1,d.getFullYear()+543,'สรุปยอดรวมสิ้นเดือน '+MN[d.getMonth()]+' '+(d.getFullYear()+543),monthTotal]); monthTotal=0;}
+        if(endYear){aoa.push(['','',d.getFullYear()+543,'สรุปยอดรวมสิ้นปี '+(d.getFullYear()+543),yearTotal]); yearTotal=0;}
+      });
+      aoa.push(['','','','สรุปยอดรวมทั้งหมด',grand]);
+    }
+    return styleSheet(XLSX.utils.aoa_to_sheet(aoa),[8,8,10,46,18],[4]);
+  };
+  typeOrder.forEach(tp=>{addSheet(LABEL[tp],buildSheet(sorted.filter(x=>x.type===tp)));});
+  typeOrder.forEach(tp=>{
+    catsFor(tp).forEach(cat=>{
+      const rows=sorted.filter(x=>x.type===tp&&catOf(x)===cat);
+      if(rows.length)addSheet(LABEL[tp]+'-'+cat,buildSheet(rows));
+    });
+  });
+
   const m=$('mon').value;
-  XLSX.writeFile(wb, 'รายรับรายจ่าย-'+m+'.xlsx');
-  say('ส่งออก Excel แล้ว ✓');
+  XLSX.writeFile(wb,'รายรับรายจ่าย-แยกหมวดหมู่-สรุปเดือนปี-'+m+'.xlsx');
+  say('ส่งออก Excel แยกหมวดหมู่ + สรุปเดือน/ปีแล้ว ✓');
 };
 document.getElementById('lockBtn').onclick=lockAgain;
 E=[]; render();
