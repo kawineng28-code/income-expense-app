@@ -7,6 +7,7 @@
 <title>บัญชีรายรับรายจ่าย</title>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;600;700&display=swap" rel="stylesheet">
 <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
 <style>
 :root{--bg:#f4f6fa;--card:#fff;--tx:#1b2430;--mut:#6b7686;--bd:#e1e6ee;--pri:#1f4e78;--inc:#2e7d32;--exp:#c62828;--sav:#1565c0;--out:#7b1fa2;--incbg:#e6f4e7;--expbg:#fdeaea;--savbg:#e3f2fd;--outbg:#f3e5f5}
 *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--tx);font-family:'Noto Sans Thai',Tahoma,sans-serif;font-size:15px}
@@ -305,6 +306,16 @@ $('expXlsx').onclick=()=>{
   const addSheet=(name,ws)=>{let n=sheetName(name); const base=n; let k=2; while(usedNames.has(n)){const suf='-'+k++; n=base.slice(0,31-suf.length)+suf;} usedNames.add(n); XLSX.utils.book_append_sheet(wb,ws,n); return n;};
   const formatCells=(ws,r1,r2,cols)=>{if(!ws['!ref'])return; cols.forEach(c=>{for(let r=r1;r<=r2;r++){const cell=ws[XLSX.utils.encode_cell({r:r,c:c})]; if(cell&&typeof cell.v==='number')cell.z='#,##0.00';}});};
   const styleSheet=(ws,widths,amtCols)=>{ws['!cols']=widths.map(w=>({wch:w})); if(ws['!ref']){const range=XLSX.utils.decode_range(ws['!ref']); formatCells(ws,range.s.r,range.e.r,amtCols);} return ws;};
+  const ROW_STYLE={
+    title:{font:{name:'Tahoma',sz:14,bold:true,color:{rgb:'1F4E78'}}},
+    header:{fill:{patternType:'solid',fgColor:{rgb:'1F4E78'}},font:{name:'Tahoma',sz:11,bold:true,color:{rgb:'FFFFFF'}},alignment:{vertical:'center',horizontal:'center',wrapText:true}},
+    month:{fill:{patternType:'solid',fgColor:{rgb:'FFE699'}},font:{name:'Tahoma',sz:11,bold:true,color:{rgb:'7F6000'}},alignment:{vertical:'center'},border:{top:{style:'thin',color:{rgb:'D9B300'}},bottom:{style:'thin',color:{rgb:'D9B300'}}}},
+    monthRow:{fill:{patternType:'solid',fgColor:{rgb:'FFF2CC'}},font:{name:'Tahoma',sz:11,color:{rgb:'7F6000'}},alignment:{vertical:'center'}},
+    year:{fill:{patternType:'solid',fgColor:{rgb:'DDEBF7'}},font:{name:'Tahoma',sz:11,bold:true,color:{rgb:'1F4E78'}},alignment:{vertical:'center'},border:{top:{style:'thin',color:{rgb:'9DC3E6'}},bottom:{style:'thin',color:{rgb:'9DC3E6'}}}},
+    grand:{fill:{patternType:'solid',fgColor:{rgb:'C6E0B4'}},font:{name:'Tahoma',sz:11,bold:true,color:{rgb:'375623'}},alignment:{vertical:'center'},border:{top:{style:'medium',color:{rgb:'70AD47'}},bottom:{style:'medium',color:{rgb:'70AD47'}}}}
+  };
+  const paintRow=(ws,r,c1,c2,style)=>{for(let c=c1;c<=c2;c++){const addr=XLSX.utils.encode_cell({r:r,c:c}); if(!ws[addr])ws[addr]={t:'s',v:''}; const st=JSON.parse(JSON.stringify(style)); if(ws[addr].z)st.numFmt=ws[addr].z; ws[addr].s=st;}};
+  const paintRows=(ws,r1,r2,c1,c2,style)=>{for(let r=r1;r<=r2;r++)paintRow(ws,r,c1,c2,style);};
   const sumType=(arr,tp)=>arr.filter(x=>x.type===tp).reduce((s,x)=>s+Number(x.amt||0),0);
   const typeOrder=['i','e','s','o'];
 
@@ -356,21 +367,31 @@ $('expXlsx').onclick=()=>{
   formatCells(sumWs,mStart,mGrand,[2,3,4,5,6,7]);
   formatCells(sumWs,yStart,yGrand,[2,3,4,5,6,7]);
   if(cEnd>=cStart)formatCells(sumWs,cStart,cEnd,[2]);
+  paintRow(sumWs,0,0,0,ROW_STYLE.title);
+  paintRow(sumWs,mStart-1,0,8,ROW_STYLE.header);
+  paintRows(sumWs,mStart,mEnd,0,8,ROW_STYLE.monthRow);
+  paintRow(sumWs,mGrand,0,8,ROW_STYLE.grand);
+  paintRow(sumWs,yStart-1,0,8,ROW_STYLE.header);
+  paintRows(sumWs,yStart,yEnd,0,8,ROW_STYLE.year);
+  paintRow(sumWs,yGrand,0,8,ROW_STYLE.grand);
+  paintRow(sumWs,cStart-1,0,3,ROW_STYLE.header);
   addSheet('สรุปยอดรวม',sumWs);
 
   // ----- บันทึกรวม (เหมือนเดิม) -----
   const toRow=(x)=>{const d=dOf(x);return {'วัน':d.getDate(),'เดือน':d.getMonth()+1,'ปี':d.getFullYear()+543,'รายละเอียดงาน':x.det||x.cat,'หมวดหมู่':x.cat,'ประเภท':LABEL[x.type],'วิธีชำระเงิน':x.pay,'จำนวนเงิน':Number(x.amt||0)}};
   const allWs=XLSX.utils.json_to_sheet(sorted.map(toRow));
   styleSheet(allWs,[8,8,10,46,26,14,18,18],[7]);
+  paintRow(allWs,0,0,7,ROW_STYLE.header);
   if(allWs['!ref'])allWs['!autofilter']={ref:allWs['!ref']};
   addSheet('บันทึกรวม',allWs);
 
   // ----- แผ่นแยกประเภท / แยกหมวดหมู่ พร้อมสรุปสิ้นเดือน สิ้นปี และยอดรวมทั้งหมด -----
   const buildSheet=(rows)=>{
     const aoa=[['วัน','เดือน','ปี','รายละเอียดงาน','จำนวนเงิน']];
+    const monthIdx=[],yearIdx=[]; let grandIdx=-1;
     if(!rows.length){
       aoa.push(['','','','ไม่มีข้อมูล','']);
-      aoa.push(['','','','สรุปยอดรวมทั้งหมด',0]);
+      aoa.push(['','','','สรุปยอดรวมทั้งหมด',0]); grandIdx=aoa.length-1;
     }else{
       let monthTotal=0,yearTotal=0,grand=0;
       rows.forEach((x,idx)=>{
@@ -380,12 +401,17 @@ $('expXlsx').onclick=()=>{
         const nd=rows[idx+1]?dOf(rows[idx+1]):null;
         const endMonth=!nd||nd.getMonth()!==d.getMonth()||nd.getFullYear()!==d.getFullYear();
         const endYear=!nd||nd.getFullYear()!==d.getFullYear();
-        if(endMonth){aoa.push(['',d.getMonth()+1,d.getFullYear()+543,'สรุปยอดรวมสิ้นเดือน '+MN[d.getMonth()]+' '+(d.getFullYear()+543),monthTotal]); monthTotal=0;}
-        if(endYear){aoa.push(['','',d.getFullYear()+543,'สรุปยอดรวมสิ้นปี '+(d.getFullYear()+543),yearTotal]); yearTotal=0;}
+        if(endMonth){aoa.push(['',d.getMonth()+1,d.getFullYear()+543,'สรุปยอดรวมสิ้นเดือน '+MN[d.getMonth()]+' '+(d.getFullYear()+543),monthTotal]); monthIdx.push(aoa.length-1); monthTotal=0;}
+        if(endYear){aoa.push(['','',d.getFullYear()+543,'สรุปยอดรวมสิ้นปี '+(d.getFullYear()+543),yearTotal]); yearIdx.push(aoa.length-1); yearTotal=0;}
       });
-      aoa.push(['','','','สรุปยอดรวมทั้งหมด',grand]);
+      aoa.push(['','','','สรุปยอดรวมทั้งหมด',grand]); grandIdx=aoa.length-1;
     }
-    return styleSheet(XLSX.utils.aoa_to_sheet(aoa),[8,8,10,46,18],[4]);
+    const ws=styleSheet(XLSX.utils.aoa_to_sheet(aoa),[8,8,10,46,18],[4]);
+    paintRow(ws,0,0,4,ROW_STYLE.header);
+    monthIdx.forEach(r=>paintRow(ws,r,0,4,ROW_STYLE.month));
+    yearIdx.forEach(r=>paintRow(ws,r,0,4,ROW_STYLE.year));
+    if(grandIdx>=0)paintRow(ws,grandIdx,0,4,ROW_STYLE.grand);
+    return ws;
   };
   typeOrder.forEach(tp=>{addSheet(LABEL[tp],buildSheet(sorted.filter(x=>x.type===tp)));});
   typeOrder.forEach(tp=>{
